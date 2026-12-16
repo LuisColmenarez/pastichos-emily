@@ -74,6 +74,16 @@ export default function PastichoStore() {
     setFechaSabado(obtenerProximoSabado());
     cargarComentarios();
     obtenerTasaBcv();
+
+    if (window.location.hash === "#opiniones") {
+      setTimeout(() => {
+        const esMovil = window.innerWidth < 1024;
+        const destino = document.getElementById(
+          esMovil ? "opiniones-movil" : "opiniones"
+        );
+        destino?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 400);
+    }
   }, []);
 
   const obtenerTasaBcv = async () => {
@@ -598,8 +608,7 @@ export default function PastichoStore() {
           </form>
         </div>
 
-        {/* SECCIÓN DE COMENTARIOS EN MÓVIL (Debajo del formulario) */}
-        <section className="lg:hidden w-full space-y-4">
+        <section id="opiniones-movil" className="lg:hidden w-full space-y-4">
           <div className="flex items-center justify-between px-1">
             <h2 className="text-base font-black text-gray-800">
               Lo que dicen nuestros clientes
