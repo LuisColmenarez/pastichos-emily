@@ -2,12 +2,6 @@
 import React, { useState, useEffect } from "react";
 import { createClient } from "@supabase/supabase-js";
 
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-  { auth: { persistSession: false } }
-);
-
 interface Comentario {
   id: number;
   nombre: string;
@@ -95,13 +89,15 @@ export default function PastichoStore() {
   };
 
   const cargarComentarios = async () => {
-    const { data } = await supabase
-      .from("comentarios")
-      .select("*")
-      .order("created_at", { ascending: false })
-      .limit(12);
-
-    if (data) setComentarios(data);
+    try {
+      const res = await fetch("/api/comentarios", { cache: "no-store" });
+      const json = await res.json();
+      if (json.data) {
+        setComentarios(json.data);
+      }
+    } catch (err) {
+      console.error("Error cargando comentarios:", err);
+    }
   };
 
   const copiarDatosPagoMovil = () => {
@@ -124,11 +120,9 @@ export default function PastichoStore() {
     setMostrarResumen(true);
   };
 
-  // Paso 2: Confirma desde el resumen, guarda en Supabase y abre WhatsApp
   const confirmarYEnviarWhatsApp = async () => {
     setEnviando(true);
 
-    // 1. Guarda el pedido y espera a que Supabase confirme antes de salir del navegador
     const respuesta = await fetch("/api/pedidos", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -201,19 +195,28 @@ export default function PastichoStore() {
 
     setEnviandoComentario(true);
 
-    const { error } = await supabase.from("comentarios").insert([
-      {
-        nombre: autorComentario.trim(),
-        estrellas,
-        comentario: textoComentario.trim(),
-      },
-    ]);
+    try {
+      const res = await fetch("/api/comentarios", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          nombre: autorComentario.trim(),
+          estrellas,
+          comentario: textoComentario.trim(),
+        }),
+      });
 
-    if (!error) {
-      setAutorComentario("");
-      setTextoComentario("");
-      setEstrellas(5);
-      await cargarComentarios();
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        alert("No se pudo publicar el comentario: " + (errData.error || res.statusText));
+      } else {
+        setAutorComentario("");
+        setTextoComentario("");
+        setEstrellas(5);
+        await cargarComentarios();
+      }
+    } catch {
+      alert("Error de conexión al publicar el comentario.");
     }
 
     setEnviandoComentario(false);

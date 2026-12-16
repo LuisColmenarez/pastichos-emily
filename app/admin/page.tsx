@@ -1,12 +1,5 @@
 "use client";
 import React, { useState, useEffect } from "react";
-import { createClient } from "@supabase/supabase-js";
-
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-  { auth: { persistSession: false } }
-);
 
 interface Pedido {
   id: number;
@@ -55,7 +48,7 @@ export default function AdminPedidos() {
   const [textoNota, setTextoNota] = useState<string>("");
   const [guardandoNota, setGuardandoNota] = useState(false);
 
-  const CLAVE_ADMIN = process.env.NEXT_PUBLIC_ADMIN_PASSWORD;
+  const CLAVE_ADMIN = process.env.NEXT_PUBLIC_ADMIN_PASSWORD || "pasticho2026";
 
   useEffect(() => {
     setSabadoActual(obtenerSabadoDeFecha(new Date().toISOString()));
@@ -69,19 +62,43 @@ export default function AdminPedidos() {
 
   const cargarPedidos = async () => {
     setCargando(true);
-    const { data, error } = await supabase
-      .from("pedidos")
-      .select("*")
-      .order("created_at", { ascending: false });
+    try {
+      const res = await fetch("/api/pedidos", { cache: "no-store" });
+      const json = await res.json();
 
-    if (!error && data) {
-      const normalizados = (data as Pedido[]).map((p) => ({
-        ...p,
-        fecha_entrega: p.fecha_entrega || obtenerSabadoDeFecha(p.created_at),
-      }));
-      setPedidos(normalizados);
+      if (res.ok && json.data) {
+        const normalizados = (json.data as Pedido[]).map((p) => ({
+          ...p,
+          fecha_entrega: p.fecha_entrega || obtenerSabadoDeFecha(p.created_at),
+        }));
+        setPedidos(normalizados);
+      } else {
+        alert("Error cargando pedidos: " + (json.error || res.statusText));
+      }
+    } catch {
+      alert("Error de conexión al cargar los pedidos.");
     }
     setCargando(false);
+  };
+
+  const actualizarPedidoApi = async (id: number, updates: Partial<Pedido>) => {
+    try {
+      const res = await fetch("/api/pedidos", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, updates }),
+      });
+
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        alert("Error actualizando pedido: " + (json.error || res.statusText));
+        return false;
+      }
+      return true;
+    } catch {
+      alert("Error de red al actualizar el pedido.");
+      return false;
+    }
   };
 
   const abrirEditorNota = (pedido: Pedido) => {
@@ -93,14 +110,8 @@ export default function AdminPedidos() {
     setGuardandoNota(true);
     const notaLimpia = textoNota.trim() || null;
 
-    const { error } = await supabase
-      .from("pedidos")
-      .update({ nota_admin: notaLimpia })
-      .eq("id", pedidoId);
-
-    if (error) {
-      alert("Error guardando la nota: " + error.message);
-    } else {
+    const ok = await actualizarPedidoApi(pedidoId, { nota_admin: notaLimpia });
+    if (ok) {
       setPedidos((prev) =>
         prev.map((p) => (p.id === pedidoId ? { ...p, nota_admin: notaLimpia } : p))
       );
@@ -113,15 +124,12 @@ export default function AdminPedidos() {
     const ref = prompt("Ingresa el número de referencia del Pago Móvil recibido:");
     if (!ref || !ref.trim()) return;
 
-    const { error } = await supabase
-      .from("pedidos")
-      .update({
-        modalidad_pago: "pagar_ahora",
-        referencia_pago: ref.trim(),
-      })
-      .eq("id", pedido.id);
+    const ok = await actualizarPedidoApi(pedido.id, {
+      modalidad_pago: "pagar_ahora",
+      referencia_pago: ref.trim(),
+    });
 
-    if (!error) {
+    if (ok) {
       setPedidos((prev) =>
         prev.map((p) =>
           p.id === pedido.id
@@ -133,12 +141,8 @@ export default function AdminPedidos() {
   };
 
   const cambiarEstado = async (pedido: Pedido, nuevoEstado: Pedido["estado"]) => {
-    const { error } = await supabase
-      .from("pedidos")
-      .update({ estado: nuevoEstado })
-      .eq("id", pedido.id);
-
-    if (!error) {
+    const ok = await actualizarPedidoApi(pedido.id, { estado: nuevoEstado });
+    if (ok) {
       setPedidos((prev) =>
         prev.map((p) => (p.id === pedido.id ? { ...p, estado: nuevoEstado } : p))
       );
@@ -179,7 +183,12 @@ export default function AdminPedidos() {
       mensaje
     )}`;
 
-    window.open(url, "_blank");
+    const esMovil = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    if (esMovil) {
+      window.location.href = url;
+    } else {
+      window.open(url, "_blank");
+    }
   };
 
   if (!autorizado) {
@@ -200,7 +209,7 @@ export default function AdminPedidos() {
             placeholder="Ingresa la clave"
             value={claveInput}
             onChange={(e) => setClaveInput(e.target.value)}
-            className="w-full px-4 py-3 rounded-xl bg-[#FFF8F0] border border-orange-200 text-sm text-center focus:outline-none focus:border-[#E63946]"
+            className="w-full px-4 py-3 rounded-xl bg-[#FFF8F0] border border-orange-200 text-base sm:text-sm text-center focus:outline-none focus:border-[#E63946]"
           />
           <button
             type="submit"
@@ -324,7 +333,7 @@ export default function AdminPedidos() {
         {/* Lista de Pedidos */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pb-16">
           {pedidosFiltrados.length === 0 ? (
-            <div className="bg-white p-8 rounded-3xl border border-orange-100 text-center text-sm text-gray-400">
+            <div className="col-span-full bg-white p-8 rounded-3xl border border-orange-100 text-center text-sm text-gray-400">
               No hay pedidos en esta vista para la semana seleccionada.
             </div>
           ) : (
@@ -344,7 +353,6 @@ export default function AdminPedidos() {
                         <span className="text-[11px] font-bold bg-orange-50 text-orange-800 px-2 py-0.5 rounded-md">
                           Sáb. {pedido.fecha_entrega}
                         </span>
-                        {/* Etiqueta de Estatus de Pago */}
                         {estaPagado ? (
                           <span className="text-[11px] font-extrabold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-md">
                             ✓ Pagado • Ref: {pedido.referencia_pago}
@@ -378,7 +386,6 @@ export default function AdminPedidos() {
                     </span>
                   </div>
 
-                  {/* Detalle del pedido y conversión en Bs */}
                   <div className="bg-[#FFF8F0] p-3.5 rounded-2xl text-xs space-y-1 border border-orange-100/70">
                     <p className="font-extrabold text-gray-800">
                       {pedido.cantidad_600g}x Pasticho 600g — Total: ${pedido.total_pagar}
@@ -387,7 +394,7 @@ export default function AdminPedidos() {
                     <p className="text-gray-600">{pedido.direccion}</p>
                   </div>
 
-                  {/* Nota especial del Administrador */}
+                  {/* Nota especial */}
                   {editandoNotaId === pedido.id ? (
                     <div className="bg-amber-50/80 p-3 rounded-2xl border border-amber-300 space-y-2">
                       <label className="block text-[11px] font-extrabold uppercase text-amber-900">
@@ -398,7 +405,7 @@ export default function AdminPedidos() {
                         placeholder="Ej. Sin jamón, extra queso, entregar después de las 2pm..."
                         value={textoNota}
                         onChange={(e) => setTextoNota(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl bg-white border border-amber-200 text-xs focus:outline-none focus:border-amber-500"
+                        className="w-full px-3 py-2 rounded-xl bg-white border border-amber-200 text-base sm:text-xs focus:outline-none focus:border-amber-500"
                       />
                       <div className="flex gap-2 justify-end">
                         <button
