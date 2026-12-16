@@ -128,6 +128,7 @@ export default function PastichoStore() {
   const confirmarYEnviarWhatsApp = async () => {
     setEnviando(true);
 
+    // 1. Guarda el pedido y espera a que Supabase confirme antes de salir del navegador
     const { error } = await supabase.from("pedidos").insert([
       {
         cliente_nombre: nombre.trim(),
@@ -150,6 +151,7 @@ export default function PastichoStore() {
       return;
     }
 
+    // 2. Construye el mensaje de WhatsApp
     const ePasta = String.fromCodePoint(0x1f35d);
     const eUser = String.fromCodePoint(0x1f464);
     const eBox = String.fromCodePoint(0x1f4e6);
@@ -179,9 +181,15 @@ export default function PastichoStore() {
       textoPlano
     )}`;
 
-    window.open(url, "_blank");
     setEnviando(false);
     setMostrarResumen(false);
+
+    const esMovil = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    if (esMovil) {
+      window.location.href = url;
+    } else {
+      window.open(url, "_blank");
+    }
   };
 
   const manejarComentario = async (e: React.SyntheticEvent<HTMLFormElement>) => {
