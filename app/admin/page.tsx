@@ -3,8 +3,8 @@ import React, { useState, useEffect } from "react";
 import { createClient } from "@supabase/supabase-js";
 
 const supabase = createClient(
-  process.env.SUPABASE_URL!,
-  process.env.SUPABASE_PUBLISHABLE_KEY!,
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
   { auth: { persistSession: false } }
 );
 
@@ -55,7 +55,7 @@ export default function AdminPedidos() {
   const [textoNota, setTextoNota] = useState<string>("");
   const [guardandoNota, setGuardandoNota] = useState(false);
 
-  const CLAVE_ADMIN = process.env.NEXT_ADMIN_PASSWORD;
+  const CLAVE_ADMIN = process.env.NEXT_PUBLIC_ADMIN_PASSWORD;
 
   useEffect(() => {
     setSabadoActual(obtenerSabadoDeFecha(new Date().toISOString()));
