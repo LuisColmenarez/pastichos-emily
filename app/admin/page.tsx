@@ -242,7 +242,7 @@ export default function AdminPedidos() {
 
   return (
     <main className="min-h-screen bg-[#FFF8F0] text-[#1F2937] p-4 sm:p-8 flex flex-col items-center">
-      <div className="w-full max-w-2xl space-y-5">
+      <div className="w-full max-w-5xl space-y-5">
         <header className="flex flex-wrap justify-between items-center gap-3">
           <div>
             <h1 className="text-xl font-black text-[#B91C1C]">PEDIDOS POR SEMANA</h1>
@@ -322,7 +322,7 @@ export default function AdminPedidos() {
         </div>
 
         {/* Lista de Pedidos */}
-        <div className="space-y-3 pb-16">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pb-16">
           {pedidosFiltrados.length === 0 ? (
             <div className="bg-white p-8 rounded-3xl border border-orange-100 text-center text-sm text-gray-400">
               No hay pedidos en esta vista para la semana seleccionada.
