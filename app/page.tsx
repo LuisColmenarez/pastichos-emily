@@ -129,8 +129,10 @@ export default function PastichoStore() {
     setEnviando(true);
 
     // 1. Guarda el pedido y espera a que Supabase confirme antes de salir del navegador
-    const { error } = await supabase.from("pedidos").insert([
-      {
+    const respuesta = await fetch("/api/pedidos", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
         cliente_nombre: nombre.trim(),
         telefono: telefonoCliente.trim(),
         cantidad_600g: cantidad,
@@ -142,11 +144,12 @@ export default function PastichoStore() {
         direccion: direccion.trim(),
         estado: "pendiente",
         fecha_entrega: fechaSabado,
-      },
-    ]);
+      }),
+    });
 
-    if (error) {
-      alert("Error guardando pedido: " + error.message);
+    if (!respuesta.ok) {
+      const dataError = await respuesta.json().catch(() => ({}));
+      alert("Error guardando pedido: " + (dataError.error || respuesta.statusText));
       setEnviando(false);
       return;
     }
