@@ -252,7 +252,7 @@ export default function AdminPedidos() {
     return regexVE.test(limpio) ? limpio : null;
   };
 
-  const enviarWhatsAppAgradecimiento = (pedido: Pedido) => {
+  const enviarWhatsAppAgradecimiento = async (pedido: Pedido) => {
     if (!pedido.telefono) {
       alert("Este pedido no tiene número de teléfono guardado.");
       return;
@@ -271,11 +271,48 @@ export default function AdminPedidos() {
     const ePasta = String.fromCodePoint(0x1f35d);
     const eHeart = String.fromCodePoint(0x2764, 0xfe0f);
     const eStar = String.fromCodePoint(0x2b50);
+    const eMoney = String.fromCodePoint(0x1f4b3);
+
+    const estaPagado = pedidoEstaPagado(pedido);
+    let bloqueRecordatorioPago = "";
+
+    // Si el pedido no está pagado, consultamos la tasa BCV del día
+    if (!estaPagado) {
+      let tasaDia = 0;
+      try {
+        const res = await fetch("https://ve.dolarapi.com/v1/dolares/oficial", {
+          cache: "no-store",
+        });
+        const data = await res.json();
+        if (data && data.promedio) {
+          tasaDia = Number(data.promedio);
+        }
+      } catch (err) {
+        console.error("No se pudo obtener la tasa del día:", err);
+      }
+
+      const montoUsd = Number(pedido.total_pagar);
+      const montoBs =
+        tasaDia > 0 ? Number((montoUsd * tasaDia).toFixed(2)) : 0;
+
+      bloqueRecordatorioPago =
+        `\n\n${eMoney} *Recordatorio de pago pendiente:*\n` +
+        `• *Total USD:* $${montoUsd}\n` +
+        (tasaDia > 0
+          ? `• *Monto a transferir:* Bs. ${montoBs.toLocaleString("es-VE")} (Tasa BCV: ${tasaDia.toFixed(2)})\n`
+          : "") +
+        `\n*Datos Pago Móvil:*\n` +
+        `• Banco: Banco de Venezuela (0102)\n` +
+        `• Cédula: 25.521.207\n` +
+        `• Teléfono: 0424-4186075\n\n` +
+        `Cuando realices el pago, por favor envíanos el comprobante o número de referencia por aquí. ¡Gracias!`;
+    }
 
     const mensaje =
       `¡Hola *${pedido.cliente_nombre}*! ${ePasta}\n\n` +
-      `Tu pedido de *Los Pastichos de Emily* ya fue *ENTREGADO*. Muchas gracias por tu compra y por apoyarnos ${eHeart}\n\n` +
-      `Nos encantaría saber qué te pareció. Puedes dejarnos tu comentario y calificación aquí ${eStar}:\n` +
+      `Tu pedido de *Los Pastichos de Emily* ya fue *ENTREGADO*. Muchas gracias por tu compra y por apoyarnos ${eHeart}` +
+      bloqueRecordatorioPago +
+      `\n\nNos encantaría saber qué te pareció. Puedes dejarnos tu comentario y calificación aquí ${eStar}:\n` +
       `${linkOpiniones}`;
 
     const url = `https://api.whatsapp.com/send?phone=${telefonoDestino}&text=${encodeURIComponent(
