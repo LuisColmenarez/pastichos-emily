@@ -51,8 +51,6 @@ export default function AdminPedidos() {
   const [autorizado, setAutorizado] = useState(false);
   const [claveInput, setClaveInput] = useState("");
   const [mostrarClave, setMostrarClave] = useState(false);
-  const [pedidoHechoModal, setPedidoHechoModal] = useState<Pedido | null>(null);
-  const [enviandoWsHecho, setEnviandoWsHecho] = useState(false);
 
   const [pedidos, setPedidos] = useState<Pedido[]>([]);
   const [sabadoActual, setSabadoActual] = useState<string>("");
@@ -230,9 +228,7 @@ export default function AdminPedidos() {
         prev.map((p) => (p.id === pedido.id ? { ...p, estado: nuevoEstado } : p))
       );
 
-      if (nuevoEstado === "hecho") {
-        setPedidoHechoModal({ ...pedido, estado: "hecho" });
-      } else if (nuevoEstado === "entregado") {
+      if (nuevoEstado === "entregado") {
         enviarWhatsAppAgradecimiento(pedido);
       }
     }
@@ -322,81 +318,6 @@ export default function AdminPedidos() {
     const url = `https://api.whatsapp.com/send?phone=${telefonoDestino}&text=${encodeURIComponent(
       mensaje
     )}`;
-
-    const esMovil = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-    if (esMovil) {
-      window.location.href = url;
-    } else {
-      window.open(url, "_blank");
-    }
-  };
-
-  const enviarWhatsAppPedidoListo = async (pedido: Pedido) => {
-    if (!pedido.telefono) {
-      alert("Este pedido no tiene número de teléfono guardado.");
-      return;
-    }
-
-    const telefonoDestino = formatearTelefonoVenezuela(pedido.telefono);
-    if (!telefonoDestino) {
-      alert(
-        `El número guardado ("${pedido.telefono}") no es un celular válido de Venezuela.\nVerifica los dígitos antes de enviar.`
-      );
-      return;
-    }
-
-    setEnviandoWsHecho(true);
-
-    const ePasta = String.fromCodePoint(0x1f35d);
-    const eFire = String.fromCodePoint(0x1f525);
-    const eMoney = String.fromCodePoint(0x1f4b3);
-    const eScooter = String.fromCodePoint(0x1f6f5);
-
-    const estaPagado = pedidoEstaPagado(pedido);
-    let bloqueRecordatorioPago = "";
-
-    if (!estaPagado) {
-      let tasaDia = 0;
-      try {
-        const res = await fetch("https://ve.dolarapi.com/v1/dolares/oficial", {
-          cache: "no-store",
-        });
-        const data = await res.json();
-        if (data && data.promedio) {
-          tasaDia = Number(data.promedio);
-        }
-      } catch (err) {
-        console.error("No se pudo obtener la tasa del día:", err);
-      }
-
-      const montoUsd = Number(pedido.total_pagar);
-      const montoBs = tasaDia > 0 ? Number((montoUsd * tasaDia).toFixed(2)) : 0;
-
-      bloqueRecordatorioPago =
-        `\n\n${eMoney} *Recordatorio de pago pendiente:*\n` +
-        `• *Total USD:* $${montoUsd}\n` +
-        (tasaDia > 0
-          ? `• *Monto a transferir:* Bs. ${montoBs.toLocaleString("es-VE")} (Tasa BCV: ${tasaDia.toFixed(2)})\n`
-          : "") +
-        `\n*Datos Pago Móvil:*\n` +
-        `• Banco: Banco de Venezuela (0102)\n` +
-        `• Cédula: 25.521.207\n` +
-        `• Teléfono: 0424-4186075\n\n` +
-        `Cuando realices el pago, por favor envíanos el comprobante o número de referencia por aquí. ¡Gracias!`;
-    }
-
-    const mensaje =
-      `¡Hola *${pedido.cliente_nombre}*! ${ePasta}\n\n` +
-      `Te avisamos que tu pedido de *Los Pastichos de Emily* (${pedido.cantidad_600g}x Pasticho 600g) ya está *LISTO Y SALIENDO DEL HORNO* ${eFire}\n\n` +
-      `${eScooter} Muy pronto te lo estaremos entregando.` +
-      bloqueRecordatorioPago;
-
-    const url = `https://api.whatsapp.com/send?phone=${telefonoDestino}&text=${encodeURIComponent(
-      mensaje
-    )}`;
-
-    setEnviandoWsHecho(false);
-    setPedidoHechoModal(null);
 
     const esMovil = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
     if (esMovil) {
@@ -876,58 +797,6 @@ export default function AdminPedidos() {
           )}
         </div>
       </div>
-      {/* MODAL AL MARCAR PEDIDO COMO HECHO */}
-      {pedidoHechoModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-white rounded-[2rem] shadow-2xl border border-orange-100 p-6 space-y-4 text-center">
-            <div className="w-12 h-12 mx-auto rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center text-2xl">
-              🍝
-            </div>
-            <div>
-              <h3 className="text-lg font-black text-gray-900">
-                ¡Pedido marcado como Hecho!
-              </h3>
-              <p className="text-xs text-gray-500 mt-1">
-                ¿Deseas enviarle un WhatsApp a{" "}
-                <strong className="text-gray-800">
-                  {pedidoHechoModal.cliente_nombre}
-                </strong>{" "}
-                avisando que ya está listo y por entregar pronto?
-              </p>
-            </div>
-
-            {!pedidoEstaPagado(pedidoHechoModal) ? (
-              <div className="bg-rose-50 border border-rose-200 rounded-2xl p-3 text-xs text-rose-800 font-semibold">
-                ⏳ Pago pendiente (${pedidoHechoModal.total_pagar}). El mensaje
-                incluirá el monto a la tasa BCV del día y los datos de Pago Móvil.
-              </div>
-            ) : (
-              <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3 text-xs text-emerald-800 font-semibold">
-                ✓ Este pedido ya está pagado. Solo se enviará el aviso de que está listo.
-              </div>
-            )}
-
-            <div className="flex flex-col sm:flex-row gap-2 pt-1">
-              <button
-                type="button"
-                disabled={enviandoWsHecho}
-                onClick={() => setPedidoHechoModal(null)}
-                className="w-full sm:w-1/3 py-3 rounded-xl border border-gray-200 text-gray-700 font-bold text-xs hover:bg-gray-50 cursor-pointer"
-              >
-                Ahora no
-              </button>
-              <button
-                type="button"
-                disabled={enviandoWsHecho}
-                onClick={() => enviarWhatsAppPedidoListo(pedidoHechoModal)}
-                className="w-full sm:w-2/3 py-3 px-4 rounded-xl bg-[#1B8A5A] hover:bg-[#157048] text-white font-black text-xs shadow-md transition cursor-pointer"
-              >
-                {enviandoWsHecho ? "Calculando tasa..." : "Enviar WhatsApp"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </main>
   );
 }
