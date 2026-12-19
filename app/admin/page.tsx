@@ -18,6 +18,12 @@ interface Pedido {
   nota_admin: string | null;
 }
 
+interface ConfiguracionTienda {
+  pedidos_abiertos: boolean;
+  proxima_semana_activa: boolean;
+  mensaje_cierre: string | null;
+}
+
 function obtenerSabadoDeFecha(fechaIso: string): string {
   const fecha = new Date(fechaIso);
   const diaSemana = fecha.getDay();
@@ -34,21 +40,39 @@ function obtenerSabadoDeFecha(fechaIso: string): string {
   });
 }
 
+function pedidoEstaPagado(pedido: Pedido): boolean {
+  return (
+    (pedido.modalidad_pago === "pagar_ahora" && Boolean(pedido.referencia_pago)) ||
+    pedido.modalidad_pago === "pagado_manual"
+  );
+}
+
 export default function AdminPedidos() {
   const [autorizado, setAutorizado] = useState(false);
   const [claveInput, setClaveInput] = useState("");
+  const [mostrarClave, setMostrarClave] = useState(false);
+
   const [pedidos, setPedidos] = useState<Pedido[]>([]);
   const [sabadoActual, setSabadoActual] = useState<string>("");
   const [semanaSeleccionada, setSemanaSeleccionada] = useState<string>("actual");
   const [filtroEstado, setFiltroEstado] = useState<string>("activos");
   const [cargando, setCargando] = useState(false);
 
+  // Estados de Configuración (Cierre de pedidos y próxima semana)
+  const [config, setConfig] = useState<ConfiguracionTienda>({
+    pedidos_abiertos: true,
+    proxima_semana_activa: true,
+    mensaje_cierre: "",
+  });
+  const [mensajeCierreInput, setMensajeCierreInput] = useState("");
+  const [guardandoConfig, setGuardandoConfig] = useState(false);
+
   // Estados para nota especial
   const [editandoNotaId, setEditandoNotaId] = useState<number | null>(null);
   const [textoNota, setTextoNota] = useState<string>("");
   const [guardandoNota, setGuardandoNota] = useState(false);
 
-  const CLAVE_ADMIN = process.env.NEXT_PUBLIC_ADMIN_PASSWORD || "pasticho2026";
+  const CLAVE_ADMIN = process.env.NEXT_PUBLIC_ADMIN_PASSWORD ?? "";
 
   useEffect(() => {
     setSabadoActual(obtenerSabadoDeFecha(new Date().toISOString()));
@@ -57,8 +81,44 @@ export default function AdminPedidos() {
   useEffect(() => {
     if (autorizado) {
       cargarPedidos();
+      cargarConfiguracion();
     }
   }, [autorizado]);
+
+  const cargarConfiguracion = async () => {
+    try {
+      const res = await fetch("/api/configuracion", { cache: "no-store" });
+      if (!res.ok) return;
+      const json = await res.json();
+      if (json.data) {
+        setConfig(json.data);
+        setMensajeCierreInput(json.data.mensaje_cierre || "");
+      }
+    } catch (err) {
+      console.error("Error cargando configuración:", err);
+    }
+  };
+
+  const actualizarConfiguracion = async (updates: Partial<ConfiguracionTienda>) => {
+    setGuardandoConfig(true);
+    try {
+      const res = await fetch("/api/configuracion", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(updates),
+      });
+
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        alert("Error guardando configuración: " + (json.error || res.statusText));
+      } else {
+        setConfig((prev) => ({ ...prev, ...updates }));
+      }
+    } catch {
+      alert("Error de red al guardar configuración.");
+    }
+    setGuardandoConfig(false);
+  };
 
   const cargarPedidos = async () => {
     setCargando(true);
@@ -140,6 +200,27 @@ export default function AdminPedidos() {
     }
   };
 
+  const marcarPagadoSinReferencia = async (pedido: Pedido) => {
+    if (!confirm(`¿Marcar el pedido de ${pedido.cliente_nombre} como PAGADO sin referencia?`)) {
+      return;
+    }
+
+    const ok = await actualizarPedidoApi(pedido.id, {
+      modalidad_pago: "pagado_manual",
+      referencia_pago: "Verificado sin ref.",
+    });
+
+    if (ok) {
+      setPedidos((prev) =>
+        prev.map((p) =>
+          p.id === pedido.id
+            ? { ...p, modalidad_pago: "pagado_manual", referencia_pago: "Verificado sin ref." }
+            : p
+        )
+      );
+    }
+  };
+
   const cambiarEstado = async (pedido: Pedido, nuevoEstado: Pedido["estado"]) => {
     const ok = await actualizarPedidoApi(pedido.id, { estado: nuevoEstado });
     if (ok) {
@@ -153,11 +234,22 @@ export default function AdminPedidos() {
     }
   };
 
-  const formatearTelefonoVenezuela = (tel: string) => {
+  const formatearTelefonoVenezuela = (tel: string): string | null => {
     const soloNumeros = tel.replace(/\D/g, "");
-    if (soloNumeros.startsWith("0")) return "58" + soloNumeros.slice(1);
-    if (!soloNumeros.startsWith("58")) return "58" + soloNumeros;
-    return soloNumeros;
+    let limpio = soloNumeros;
+
+    if (limpio.startsWith("0058")) {
+      limpio = limpio.slice(2);
+    } else if (limpio.startsWith("580")) {
+      limpio = "58" + limpio.slice(3);
+    } else if (limpio.startsWith("0")) {
+      limpio = "58" + limpio.slice(1);
+    } else if (!limpio.startsWith("58")) {
+      limpio = "58" + limpio;
+    }
+
+    const regexVE = /^58(412|414|424|416|426|422)\d{7}$/;
+    return regexVE.test(limpio) ? limpio : null;
   };
 
   const enviarWhatsAppAgradecimiento = (pedido: Pedido) => {
@@ -167,6 +259,13 @@ export default function AdminPedidos() {
     }
 
     const telefonoDestino = formatearTelefonoVenezuela(pedido.telefono);
+    if (!telefonoDestino) {
+      alert(
+        `El número guardado ("${pedido.telefono}") no es un celular válido de Venezuela.\nVerifica los dígitos antes de enviar.`
+      );
+      return;
+    }
+
     const linkOpiniones = `${window.location.origin}/#opiniones`;
 
     const ePasta = String.fromCodePoint(0x1f35d);
@@ -191,26 +290,47 @@ export default function AdminPedidos() {
     }
   };
 
+  const manejarLogin = (e: React.SyntheticEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!CLAVE_ADMIN) {
+      alert("NEXT_PUBLIC_ADMIN_PASSWORD no está definida en el entorno.");
+      return;
+    }
+    if (claveInput.trim() === CLAVE_ADMIN.trim()) {
+      setAutorizado(true);
+    } else {
+      alert("Clave incorrecta");
+    }
+  };
+
   if (!autorizado) {
     return (
       <main className="min-h-screen bg-[#FFF8F0] flex items-center justify-center p-4">
         <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (claveInput === CLAVE_ADMIN) setAutorizado(true);
-            else alert("Clave incorrecta");
-          }}
+          onSubmit={manejarLogin}
           className="w-full max-w-xs bg-white p-6 rounded-3xl shadow-md border border-orange-100 space-y-4 text-center"
         >
           <h1 className="text-lg font-black text-[#B91C1C]">LOS PASTICHOS DE EMILY</h1>
           <p className="text-xs text-gray-500">Acceso Administrador</p>
-          <input
-            type="password"
-            placeholder="Ingresa la clave"
-            value={claveInput}
-            onChange={(e) => setClaveInput(e.target.value)}
-            className="w-full px-4 py-3 rounded-xl bg-[#FFF8F0] border border-orange-200 text-base sm:text-sm text-center focus:outline-none focus:border-[#E63946]"
-          />
+
+          <div className="relative">
+            <input
+              type={mostrarClave ? "text" : "password"}
+              placeholder="Ingresa la clave"
+              value={claveInput}
+              onChange={(e) => setClaveInput(e.target.value)}
+              className="w-full px-4 py-3 pr-11 rounded-xl bg-[#FFF8F0] border border-orange-200 text-gray-900 placeholder:text-gray-400 text-base sm:text-sm text-center focus:outline-none focus:border-[#E63946]"
+            />
+            <button
+              type="button"
+              onClick={() => setMostrarClave((prev) => !prev)}
+              aria-label={mostrarClave ? "Ocultar contraseña" : "Mostrar contraseña"}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-800 text-xs font-bold cursor-pointer"
+            >
+              {mostrarClave ? "Ocultar" : "Ver"}
+            </button>
+          </div>
+
           <button
             type="submit"
             className="w-full py-3 rounded-xl bg-[#E63946] text-white font-bold text-sm cursor-pointer"
@@ -233,13 +353,17 @@ export default function AdminPedidos() {
     (p) => semanaSeleccionada === "todas" || p.fecha_entrega === fechaObjetivo
   );
 
+  const pedidosValidosSemana = pedidosDeLaSemana.filter((p) => p.estado !== "cancelado");
+  const deudoresSemana = pedidosValidosSemana.filter((p) => !pedidoEstaPagado(p));
+  const totalPorCobrar = deudoresSemana.reduce((acc, p) => acc + Number(p.total_pagar), 0);
+
   const pedidosFiltrados = pedidosDeLaSemana.filter((p) => {
     if (filtroEstado === "activos") return p.estado === "pendiente" || p.estado === "hecho";
+    if (filtroEstado === "deudores") return p.estado !== "cancelado" && !pedidoEstaPagado(p);
     if (filtroEstado === "todos") return true;
     return p.estado === filtroEstado;
   });
 
-  const pedidosValidosSemana = pedidosDeLaSemana.filter((p) => p.estado !== "cancelado");
   const totalPastichosSemana = pedidosValidosSemana.reduce(
     (acc, p) => acc + p.cantidad_600g,
     0
@@ -254,18 +378,127 @@ export default function AdminPedidos() {
       <div className="w-full max-w-5xl space-y-5">
         <header className="flex flex-wrap justify-between items-center gap-3">
           <div>
-            <h1 className="text-xl font-black text-[#B91C1C]">PEDIDOS POR SEMANA</h1>
+            <h1 className="text-xl font-black text-[#B91C1C]">PANEL DE ADMINISTRACIÓN</h1>
             <p className="text-xs text-gray-500">Entregas Sábados desde la 1:00 PM</p>
           </div>
           <button
-            onClick={cargarPedidos}
+            onClick={() => {
+              cargarPedidos();
+              cargarConfiguracion();
+            }}
             className="px-3.5 py-2 rounded-xl bg-white border border-orange-200 text-xs font-bold hover:bg-orange-50 cursor-pointer"
           >
             {cargando ? "Actualizando..." : "↻ Actualizar"}
           </button>
         </header>
 
-        {/* Selector de Semana */}
+        {/* CONTROL DE VENTAS Y DISPONIBILIDAD */}
+        <section className="bg-white p-5 rounded-3xl border border-orange-100 shadow-xs space-y-4">
+          <div className="flex flex-wrap justify-between items-center gap-2">
+            <h2 className="text-xs font-extrabold uppercase tracking-wider text-gray-500">
+              Control de ventas en la tienda pública
+            </h2>
+            <span
+              className={`text-[11px] font-black px-2.5 py-0.5 rounded-full ${
+                config.pedidos_abiertos && config.proxima_semana_activa
+                  ? "bg-emerald-100 text-emerald-800"
+                  : "bg-amber-100 text-amber-800"
+              }`}
+            >
+              {config.pedidos_abiertos && config.proxima_semana_activa
+                ? "● Recibiendo pedidos"
+                : "● Pedidos pausados"}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <button
+              type="button"
+              disabled={guardandoConfig}
+              onClick={() =>
+                actualizarConfiguracion({ pedidos_abiertos: !config.pedidos_abiertos })
+              }
+              className={`p-3.5 rounded-2xl border-2 flex items-center justify-between transition cursor-pointer ${
+                config.pedidos_abiertos
+                  ? "border-emerald-400 bg-emerald-50/50"
+                  : "border-rose-300 bg-rose-50/60"
+              }`}
+            >
+              <div className="text-left">
+                <span className="block text-xs font-black text-gray-900">
+                  Pedidos de esta semana
+                </span>
+                <span className="text-[11px] text-gray-600">
+                  {config.pedidos_abiertos ? "Abiertos al público" : "Cerrados (no registra más)"}
+                </span>
+              </div>
+              <span
+                className={`px-3 py-1 rounded-xl text-[11px] font-black text-white ${
+                  config.pedidos_abiertos ? "bg-emerald-600" : "bg-rose-600"
+                }`}
+              >
+                {config.pedidos_abiertos ? "ABIERTO" : "CERRADO"}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              disabled={guardandoConfig}
+              onClick={() =>
+                actualizarConfiguracion({
+                  proxima_semana_activa: !config.proxima_semana_activa,
+                })
+              }
+              className={`p-3.5 rounded-2xl border-2 flex items-center justify-between transition cursor-pointer ${
+                config.proxima_semana_activa
+                  ? "border-blue-300 bg-blue-50/50"
+                  : "border-amber-400 bg-amber-50/70"
+              }`}
+            >
+              <div className="text-left">
+                <span className="block text-xs font-black text-gray-900">
+                  Venta próxima semana
+                </span>
+                <span className="text-[11px] text-gray-600">
+                  {config.proxima_semana_activa
+                    ? "Habilitada para reservar"
+                    : "Deshabilitada (en pausa)"}
+                </span>
+              </div>
+              <span
+                className={`px-3 py-1 rounded-xl text-[11px] font-black text-white ${
+                  config.proxima_semana_activa ? "bg-blue-600" : "bg-amber-600"
+                }`}
+              >
+                {config.proxima_semana_activa ? "ACTIVA" : "EN PAUSA"}
+              </span>
+            </button>
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="text"
+              placeholder="Mensaje opcional al cerrar (Ej. Volvemos el próximo sábado 27)"
+              value={mensajeCierreInput}
+              onChange={(e) => setMensajeCierreInput(e.target.value)}
+              className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#FFF8F0] border border-orange-200 text-xs text-gray-900 focus:outline-none focus:border-[#E63946]"
+            />
+            <button
+              type="button"
+              disabled={guardandoConfig}
+              onClick={() =>
+                actualizarConfiguracion({
+                  mensaje_cierre: mensajeCierreInput.trim() || null,
+                })
+              }
+              className="px-4 py-2.5 rounded-xl bg-[#1F2937] hover:bg-gray-800 text-white text-xs font-bold cursor-pointer shrink-0"
+            >
+              {guardandoConfig ? "Guardando..." : "Guardar mensaje"}
+            </button>
+          </div>
+        </section>
+
+        {/* Selector de Semana y Resumen */}
         <div className="bg-white p-4 rounded-3xl border border-orange-100 shadow-xs space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label className="text-xs font-extrabold uppercase tracking-wider text-gray-500">
@@ -288,30 +521,39 @@ export default function AdminPedidos() {
             </select>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 pt-1">
+          <div className="grid grid-cols-3 gap-3 pt-1">
             <div className="bg-[#FFF8F0] p-3 rounded-2xl border border-orange-100">
               <span className="block text-[11px] text-gray-500 font-semibold">
-                Total Pastichos (600g)
+                Pastichos (600g)
               </span>
               <span className="text-xl font-black text-[#E63946]">
-                {totalPastichosSemana} unid.
+                {totalPastichosSemana}
               </span>
             </div>
             <div className="bg-[#FFF8F0] p-3 rounded-2xl border border-orange-100">
               <span className="block text-[11px] text-gray-500 font-semibold">
-                Total Venta Estimada
+                Venta Estimada
               </span>
               <span className="text-xl font-black text-[#1B8A5A]">
                 ${totalDineroSemana}
               </span>
             </div>
+            <div className="bg-rose-50/70 p-3 rounded-2xl border border-rose-100">
+              <span className="block text-[11px] text-rose-700 font-semibold">
+                Por cobrar ({deudoresSemana.length})
+              </span>
+              <span className="text-xl font-black text-rose-700">
+                ${totalPorCobrar}
+              </span>
+            </div>
           </div>
         </div>
 
-        {/* Filtros de Estado */}
+        {/* Filtros de Estado (incluye Deudores) */}
         <div className="flex gap-2 overflow-x-auto pb-1">
           {[
             { id: "activos", label: "Por preparar / entregar" },
+            { id: "deudores", label: `Deudores (${deudoresSemana.length})` },
             { id: "entregado", label: "Entregados" },
             { id: "cancelado", label: "Cancelados" },
             { id: "todos", label: "Todos" },
@@ -321,7 +563,9 @@ export default function AdminPedidos() {
               onClick={() => setFiltroEstado(tab.id)}
               className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer shrink-0 ${
                 filtroEstado === tab.id
-                  ? "bg-[#1F2937] text-white"
+                  ? tab.id === "deudores"
+                    ? "bg-rose-600 text-white"
+                    : "bg-[#1F2937] text-white"
                   : "bg-white text-gray-600 border border-orange-100"
               }`}
             >
@@ -338,8 +582,7 @@ export default function AdminPedidos() {
             </div>
           ) : (
             pedidosFiltrados.map((pedido) => {
-              const estaPagado =
-                pedido.modalidad_pago === "pagar_ahora" && Boolean(pedido.referencia_pago);
+              const estaPagado = pedidoEstaPagado(pedido);
 
               return (
                 <div
@@ -355,11 +598,12 @@ export default function AdminPedidos() {
                         </span>
                         {estaPagado ? (
                           <span className="text-[11px] font-extrabold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-md">
-                            ✓ Pagado • Ref: {pedido.referencia_pago}
+                            ✓ Pagado{" "}
+                            {pedido.referencia_pago ? `• ${pedido.referencia_pago}` : ""}
                           </span>
                         ) : (
                           <span className="text-[11px] font-extrabold bg-rose-100 text-rose-800 px-2 py-0.5 rounded-md">
-                            ⏳ Pago pendiente
+                            ⏳ Debe ${pedido.total_pagar}
                           </span>
                         )}
                       </div>
@@ -449,12 +693,20 @@ export default function AdminPedidos() {
                   {/* Botones de Acción */}
                   <div className="flex flex-wrap gap-2 pt-1">
                     {!estaPagado && pedido.estado !== "cancelado" && (
-                      <button
-                        onClick={() => registrarPagoManual(pedido)}
-                        className="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 text-xs font-bold cursor-pointer"
-                      >
-                        + Registrar Ref. Pago
-                      </button>
+                      <>
+                        <button
+                          onClick={() => marcarPagadoSinReferencia(pedido)}
+                          className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                        >
+                          ✓ Marcar Pagado (Sin ref.)
+                        </button>
+                        <button
+                          onClick={() => registrarPagoManual(pedido)}
+                          className="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 text-xs font-bold cursor-pointer"
+                        >
+                          + Ref. Pago
+                        </button>
+                      </>
                     )}
 
                     {pedido.estado === "pendiente" && (
