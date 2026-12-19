@@ -201,20 +201,20 @@ export default function AdminPedidos() {
   };
 
   const marcarPagadoSinReferencia = async (pedido: Pedido) => {
-    if (!confirm(`¿Marcar el pedido de ${pedido.cliente_nombre} como PAGADO sin referencia?`)) {
+    if (!confirm(`¿Marcar el pedido de ${pedido.cliente_nombre} como PAGADO?`)) {
       return;
     }
 
     const ok = await actualizarPedidoApi(pedido.id, {
       modalidad_pago: "pagado_manual",
-      referencia_pago: "Verificado sin ref.",
+      referencia_pago: "Verificado",
     });
 
     if (ok) {
       setPedidos((prev) =>
         prev.map((p) =>
           p.id === pedido.id
-            ? { ...p, modalidad_pago: "pagado_manual", referencia_pago: "Verificado sin ref." }
+            ? { ...p, modalidad_pago: "pagado_manual", referencia_pago: "Verificado" }
             : p
         )
       );
@@ -698,7 +698,7 @@ export default function AdminPedidos() {
                           onClick={() => marcarPagadoSinReferencia(pedido)}
                           className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
                         >
-                          ✓ Marcar Pagado (Sin ref.)
+                          ✓ Marcar Pagado
                         </button>
                         <button
                           onClick={() => registrarPagoManual(pedido)}
