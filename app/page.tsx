@@ -483,12 +483,12 @@ export default function PastichoStore() {
                 <h2 className="text-2xl font-black tracking-tight">
                   {!config.proxima_semana_activa
                     ? "Hacemos una breve pausa"
-                    : "¡Cupos agotados por ahora!"}
+                    : "Pedidos completos por esta semana"}
                 </h2>
                 <p className="text-xs sm:text-sm text-amber-100 max-w-sm mx-auto leading-relaxed">
                   {!config.proxima_semana_activa
-                    ? "La próxima semana no estaremos horneando ni recibiendo reservas. Muy pronto volveremos con el sabor artesanal de siempre."
-                    : "Hemos cerrado el registro de pedidos para cuidar la frescura y calidad de cada bandeja."}
+                    ? "La próxima semana no estaremos horneando ni recibiendo pedidos. Muy pronto volveremos con el sabor de siempre."
+                    : "Hemos cerrado el registro de pedidos por ahora."}
                 </p>
               </div>
 
@@ -501,7 +501,7 @@ export default function PastichoStore() {
 
                 <div className="space-y-1">
                   <p className="text-xs font-extrabold uppercase tracking-wider text-gray-400">
-                    ¿Quieres saber si queda algún cupo o cuándo volvemos?
+                    ¿Quieres consultar por pedidos o cuándo volvemos?
                   </p>
                   <p className="text-xs text-gray-500">
                     Escríbenos directamente por WhatsApp y te avisaremos apenas abramos
